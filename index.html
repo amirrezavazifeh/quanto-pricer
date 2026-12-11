@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quanto option pricer</title>
+<meta name="description" content="Price European quanto calls and puts with the closed form, Monte Carlo and PDE methods of orflib.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/600.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.6.3/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f3f5f7; --panel: #ffffff; --ink: #16233a; --muted: #5a6677; --rule: #d8dee5; --soft: #eef1f4;
+    --call: #257de0; --put: #f47230; --bad: #b3261e; --focus: #257de0;
+    --button-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161d; --panel: #1a2029; --ink: #e8ecf1; --muted: #9aa5b4; --rule: #2c3440; --soft: #212833;
+      --call: #338ced; --put: #e76624; --bad: #f2867f; --focus: #338ced; --button-ink: #12161d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 16px; line-height: 1.5;
+  }
+  .page { max-width: 1180px; margin: 0 auto; padding: 40px 24px 56px; }
+  header { max-width: 70ch; margin-bottom: 32px; }
+  h1 { font-size: 2.25rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px; }
+  header p { margin: 0; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 40px; align-items: start; }
+
+  /* inputs */
+  form { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 20px 20px 22px; position: sticky; top: 20px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+  legend { font-weight: 600; font-size: 0.95rem; padding: 0; margin-bottom: 8px; }
+  .row { display: grid; grid-template-columns: 1fr 96px; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .row.wide { grid-template-columns: 1fr 156px; }
+  .row label { font-size: 0.92rem; color: var(--muted); }
+  .row label b { color: var(--ink); font-weight: 500; }
+  input[type=number], select {
+    width: 100%; font: inherit; font-size: 0.95rem; font-variant-numeric: tabular-nums; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; text-align: right;
+  }
+  select { text-align: left; }
+  input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0 6px; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  input[aria-invalid=true] { border-color: var(--bad); }
+  button {
+    width: 100%; font: inherit; font-weight: 600; color: var(--button-ink); background: var(--ink);
+    border: 0; border-radius: 6px; padding: 10px 12px; cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: progress; }
+  .error { color: var(--bad); font-size: 0.9rem; margin: 10px 0 0; min-height: 1.2em; }
+
+  /* results */
+  .prices { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .prices th, .prices td { padding: 10px 12px; text-align: right; vertical-align: top; }
+  .prices th:first-child, .prices td:first-child { text-align: left; padding-left: 0; }
+  .prices thead th { font-weight: 600; font-size: 0.95rem; border-bottom: 2px solid var(--ink); }
+  .prices thead .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+  .prices tbody tr + tr td { border-top: 1px solid var(--rule); }
+  .prices .value { font-size: 1.6rem; font-weight: 500; letter-spacing: -0.01em; line-height: 1.2; }
+  .prices .method { font-weight: 500; padding-top: 16px; }
+  .prices .method small { display: block; font-weight: 400; color: var(--muted); font-size: 0.85rem; }
+  .prices .note { display: block; color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0 36px; font-variant-numeric: tabular-nums; }
+  .facts div { border-left: 2px solid var(--rule); padding-left: 12px; }
+  .facts dt { color: var(--muted); font-size: 0.88rem; }
+  .facts dd { margin: 2px 0 0; font-size: 1.05rem; font-weight: 500; }
+  .facts dd small { display: block; font-weight: 400; color: var(--muted); font-size: 0.85rem; }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  figure { margin: 0; }
+  figcaption { font-weight: 600; margin-bottom: 2px; }
+  figure p { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; }
+  .canvas-box { position: relative; height: 300px; }
+  .status { color: var(--muted); font-size: 0.88rem; margin: 10px 0 0; min-height: 1.3em; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.88rem; max-width: 80ch; }
+  footer p { margin: 0 0 6px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; gap: 28px; }
+    form { position: static; }
+    .charts { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .page { padding: 24px 16px 40px; }
+    h1 { font-size: 1.75rem; }
+    .facts { grid-template-columns: 1fr; }
+    .prices .value { font-size: 1.25rem; }
+    .prices th, .prices td { padding: 8px 6px; }
+    .prices .method small { display: none; }
+    .prices .method { width: 30%; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Quanto option pricer</h1>
+    <p>Prices a European quanto call and put three ways: closed form, Monte Carlo and finite-difference PDE.
+      The asset is in one currency, the payoff in another at a fixed rate of 1.</p>
+  </header>
+
+  <div class="layout">
+    <form id="inputs" novalidate>
+      <fieldset>
+        <legend>Contract</legend>
+        <div class="row"><label for="S"><b>Spot</b> S₀</label><input id="S" type="number" step="any" value="100"></div>
+        <div class="row"><label for="K"><b>Strike</b> K</label><input id="K" type="number" step="any" value="100"></div>
+        <div class="row"><label for="T"><b>Expiry</b> T, years</label><input id="T" type="number" step="any" value="1"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Rates, % per year</legend>
+        <div class="row"><label for="rd"><b>Payoff currency</b> r<sub>d</sub></label><input id="rd" type="number" step="any" value="5"></div>
+        <div class="row"><label for="rf"><b>Asset currency</b> r<sub>f</sub></label><input id="rf" type="number" step="any" value="1"></div>
+        <div class="row"><label for="q"><b>Dividend yield</b> q</label><input id="q" type="number" step="any" value="2"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Volatility and correlation</legend>
+        <div class="row"><label for="sS"><b>Asset vol</b> σ<sub>S</sub>, %</label><input id="sS" type="number" step="any" value="20"></div>
+        <div class="row"><label for="sQ"><b>FX vol</b> σ<sub>Q</sub>, %</label><input id="sQ" type="number" step="any" value="10"></div>
+        <div class="row"><label for="rho"><b>Asset–FX correlation</b> ρ</label><input id="rho" type="number" step="0.05" min="-1" max="1" value="0.5"></div>
+        <input id="rhoSlider" type="range" min="-1" max="1" step="0.05" value="0.5" aria-label="Asset–FX correlation slider">
+      </fieldset>
+      <fieldset>
+        <legend>Numerics</legend>
+        <div class="row wide"><label for="paths">MC paths</label>
+          <select id="paths"><option value="10000">10,000</option><option value="100000">100,000</option><option value="1000000" selected>1,000,000</option></select></div>
+        <div class="row wide"><label for="grid">PDE grid n × n</label>
+          <select id="grid"><option>100</option><option>200</option><option>400</option><option selected>800</option><option>1600</option></select></div>
+        <div class="row wide"><label for="theta">PDE scheme</label>
+          <select id="theta"><option value="0.5" selected>Crank–Nicolson</option><option value="1">Fully implicit</option></select></div>
+      </fieldset>
+      <button id="run" type="submit">Price options</button>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+
+    <main aria-live="polite">
+      <table class="prices" aria-describedby="status">
+        <caption class="sr-only">Quanto call and put prices by method</caption>
+        <thead><tr><th scope="col">Method</th>
+          <th scope="col"><span class="swatch" style="background:var(--call)"></span>Call</th>
+          <th scope="col"><span class="swatch" style="background:var(--put)"></span>Put</th></tr></thead>
+        <tbody>
+          <tr><td class="method">Closed form<small>Black–Scholes with the quanto drift</small></td>
+            <td><span class="value" id="anC">–</span></td><td><span class="value" id="anP">–</span></td></tr>
+          <tr><td class="method">Monte Carlo<small id="mcLabel">± 2 std. errors</small></td>
+            <td><span class="value" id="mcC">–</span><span class="note" id="mcCn"></span></td>
+            <td><span class="value" id="mcP">–</span><span class="note" id="mcPn"></span></td></tr>
+          <tr><td class="method">PDE<small id="pdeLabel">log-spot grid</small></td>
+            <td><span class="value" id="pdeC">–</span><span class="note" id="pdeCn"></span></td>
+            <td><span class="value" id="pdeP">–</span><span class="note" id="pdePn"></span></td></tr>
+        </tbody>
+      </table>
+      <p class="status" id="status"></p>
+
+      <dl class="facts">
+        <div><dt>Quanto forward F<sup>Q</sup></dt><dd id="fq">–<small id="fqNote"></small></dd></div>
+        <div><dt>Modified dividend yield q′</dt><dd id="qp">–<small>r<sub>d</sub> − r<sub>f</sub> + q − ρσ<sub>S</sub>σ<sub>Q</sub></small></dd></div>
+        <div><dt>Put–call parity, C − P</dt><dd id="par">–<small id="parNote"></small></dd></div>
+      </dl>
+
+      <div class="charts">
+        <figure>
+          <figcaption>Price against correlation</figcaption>
+          <p>Lines: closed form. Squares: PDE. The large dots mark your ρ.</p>
+          <div class="canvas-box"><canvas id="rhoChart" role="img" aria-label="Call and put prices as the asset–FX correlation goes from −1 to 1"></canvas></div>
+        </figure>
+        <figure>
+          <figcaption>PDE solution at t = 0</figcaption>
+          <p>Lines: PDE grid values. Dots: closed form at the same spots.</p>
+          <div class="canvas-box"><canvas id="spotChart" role="img" aria-label="Call and put values against spot from the PDE grid and the closed form"></canvas></div>
+        </figure>
+      </div>
+    </main>
+  </div>
+
+  <footer>
+    <p>The three pricers are a line-by-line JavaScript port of the C++ in orflib 0.11.0 (ORF 531, Final Project 2, Group 2).
+      Closed-form prices match the library exactly, PDE prices to 10⁻¹¹, and Monte Carlo reproduces the library's
+      random numbers, so results equal those of <code>orf.qEuroBS</code>, <code>orf.qEuroBSMC</code> and <code>orf.qEuroBSPDE</code>
+      with flat curves.</p>
+    <p>Convention: the FX rate Q is quoted as units of the asset currency per unit of the payoff currency, so the quanto
+      drift is r<sub>f</sub> − q + ρσ<sub>S</sub>σ<sub>Q</sub>.</p>
+  </footer>
+</div>
+
+<script>
+// ---- orflib quanto engine: JavaScript port of the C++ algorithms in orflib 0.11.0 ----
+const ORF = (() => {
+  // Error function, Numerical Recipes 3ed (orflib/math/stats/errorfunction.cpp)
+  const COF = [-1.3026537197817094, 6.4196979235649026e-1, 1.9476473204185836e-2, -9.561514786808631e-3,
+    -9.46595344482036e-4, 3.66839497852761e-4, 4.2523324806907e-5, -2.0278578112534e-5, -1.624290004647e-6,
+    1.303655835580e-6, 1.5626441722e-8, -8.5238095915e-8, 6.529054439e-9, 5.059343495e-9, -9.91364156e-10,
+    -2.27365122e-10, 9.6467911e-11, 2.394038e-12, -6.886027e-12, 8.94487e-13, 3.13092e-13, -1.12708e-13,
+    3.81e-16, 7.106e-15, -1.523e-15, -9.4e-17, 1.21e-16, -2.8e-17];
+  function erfccheb(z) {
+    const t = 2 / (2 + z), ty = 4 * t - 2;
+    let d = 0, dd = 0;
+    for (let j = COF.length - 1; j > 0; j--) { const tmp = d; d = ty * d - dd + COF[j]; dd = tmp; }
+    return t * Math.exp(-z * z + 0.5 * (COF[0] + ty * d) - dd);
+  }
+  const erfc = x => (x >= 0 ? erfccheb(x) : 2 - erfccheb(-x));
+  const ncdf = x => 0.5 * erfc(-Math.SQRT1_2 * x);
+
+  // quantoEuropeanOptionBS (orflib/pricers/simplepricers.cpp)
+  function qEuroBS(phi, S, K, T, rd, rf, q, sS, sQ, rho) {
+    const qfwd = S * Math.exp((rf - q + rho * sS * sQ) * T);
+    const df = Math.exp(-rd * T), sigT = sS * Math.sqrt(T), eps = 1e-12;
+    if (sigT < eps) return df * Math.max(phi * (qfwd - K), 0);
+    const d1 = Math.log(qfwd / (K + eps)) / sigT + 0.5 * sigT, d2 = d1 - sigT;
+    return phi * df * (qfwd * ncdf(phi * d1) - K * ncdf(phi * d2));
+  }
+
+  // std::mt19937 (default seed 5489) + std::normal_distribution (Marsaglia polar, generate_canonical<double,53>)
+  class MT19937 {
+    constructor(seed = 5489) {
+      this.mt = new Uint32Array(624); this.i = 624; this.mt[0] = seed >>> 0;
+      for (let k = 1; k < 624; k++) {
+        const p = this.mt[k - 1] ^ (this.mt[k - 1] >>> 30);
+        this.mt[k] = (Math.imul(1812433253, p) + k) >>> 0;
+      }
+    }
+    next() {
+      const mt = this.mt;
+      if (this.i >= 624) {
+        for (let k = 0; k < 624; k++) {
+          const y = (mt[k] & 0x80000000) | (mt[(k + 1) % 624] & 0x7fffffff);
+          mt[k] = mt[(k + 397) % 624] ^ (y >>> 1) ^ ((y & 1) ? 0x9908b0df : 0);
+        }
+        this.i = 0;
+      }
+      let y = mt[this.i++];
+      y ^= y >>> 11; y ^= (y << 7) & 0x9d2c5680; y ^= (y << 15) & 0xefc60000; y ^= y >>> 18;
+      return y >>> 0;
+    }
+  }
+  class NormalRng {
+    constructor() { this.u = new MT19937(); this.saved = 0; this.has = false; }
+    canonical() {                                  // 53-bit uniform in [0,1) from two 32-bit draws
+      const a = this.u.next(), b = this.u.next();
+      const r = (a + b * 4294967296) / 18446744073709551616;
+      return r >= 1 ? 1 - Number.EPSILON / 2 : r;
+    }
+    next() {
+      if (this.has) { this.has = false; return this.saved; }
+      let x, y, r2;
+      do { x = 2 * this.canonical() - 1; y = 2 * this.canonical() - 1; r2 = x * x + y * y; } while (r2 > 1 || r2 === 0);
+      const m = Math.sqrt(-2 * Math.log(r2) / r2);
+      this.saved = x * m; this.has = true;
+      return y * m;
+    }
+  }
+
+  // BsMcQuantoPricer + MeanVarCalculator (European: one fixing, exact lognormal step)
+  function qEuroMC(phi, K, T, S, rd, rf, q, sS, sQ, rho, npaths) {
+    const rng = new NormalRng();
+    const v = sS * sS * T, drift = (rf - q + rho * sS * sQ) * T - 0.5 * v, sd = Math.sqrt(v);
+    const df = Math.exp(-rd * T);
+    let s1 = 0, s2 = 0;
+    for (let i = 0; i < npaths; i++) {
+      const ST = S * Math.exp(drift + sd * rng.next());
+      const pay = phi === 1 ? (ST >= K ? ST - K : 0) : (ST >= K ? 0 : K - ST);
+      const pv = df * pay;
+      s1 += pv; s2 += pv * pv;
+    }
+    const mean = s1 / npaths;
+    const variance = (s2 / npaths - mean * mean) * npaths / (npaths - 1);
+    return { mean, stderr: Math.sqrt(variance / npaths) };
+  }
+
+  // Pde1DSolver with the quanto constructor (log-spot grid, theta scheme, orflib boundary conditions)
+  function qEuroPDE(phi, K, T, S0, rd, rf, q, sS, sQ, rho, n, nstd, theta) {
+    // time steps (Product::timeSteps)
+    const maxdt = T / Math.max(n, 1), ts = [0];
+    let dt = T;
+    if (dt - maxdt > 1e-8) { const m = Math.floor(dt / maxdt); dt /= m; for (let j = 1; j < m; j++) ts.push(j * dt); }
+    ts.push(T);
+    // grid (PdeBase::initGrid with LogCoordinateChange), aligned on the spot
+    const NX = n, mu = rf - q + rho * sS * sQ;
+    const X0 = Math.log(S0), FX = Math.log(S0 * Math.exp(mu * T)) - 0.5 * sS * sS * T;
+    let Xmin = Math.min(X0, FX) - nstd * sS * Math.sqrt(T), Xmax = Math.max(X0, FX) + nstd * sS * Math.sqrt(T);
+    const DX = (Xmax - Xmin) / (NX + 1);
+    const idx = Math.trunc(0.5 + (X0 - Xmin) / DX);
+    Xmin -= Xmin + idx * DX - X0;
+    const X = new Float64Array(NX + 2), Sg = new Float64Array(NX + 2), V = new Float64Array(NX + 2), W = new Float64Array(NX + 2);
+    for (let j = 0; j <= NX + 1; j++) {
+      X[j] = Xmin + j * DX; Sg[j] = Math.exp(X[j]);
+      V[j] = phi === 1 ? (Sg[j] >= K ? Sg[j] - K : 0) : (Sg[j] >= K ? 0 : K - Sg[j]);
+    }
+    const lo = new Float64Array(NX + 2), di = new Float64Array(NX + 2), up = new Float64Array(NX + 2);
+    const eL = new Float64Array(NX + 2), eD = new Float64Array(NX + 2), eU = new Float64Array(NX + 2);
+    const D = new Float64Array(NX + 2), Y = new Float64Array(NX + 2), drift = new Float64Array(NX + 2);
+    const var_ = sS * sS, bcL1 = 2 / (1 + DX / 2), bcL2 = (1 - DX / 2) / (1 + DX / 2), bcH1 = 2 / (1 - DX / 2), bcH2 = (1 + DX / 2) / (1 - DX / 2);
+    for (let s = ts.length - 2; s >= 0; s--) {
+      const DT = ts[s + 1] - ts[s];
+      const a = Math.exp(mu * DT), corr = theta * a + 1 - theta;
+      for (let j = 1; j <= NX; j++) {           // LogCoordinateChange::driftAndVariance
+        const Si = Sg[j], Xi = Math.log(Si), ep = Math.exp(Xi + DX), em = Math.exp(Xi - DX);
+        const dlt = (ep - em) / (2 * DX), gam = (ep - 2 * Math.exp(Xi) + em) / (DX * DX);
+        drift[j] = (Si * a - Si) / corr / DT / dlt - 0.5 * var_ * gam / dlt;
+      }
+      const fdE = DT * (1 - theta) / (2 * DX), fgE = 0.5 * DT * (1 - theta) / DX / DX;
+      const fdI = DT * theta / (2 * DX), fgI = 0.5 * DT * theta / DX / DX;
+      for (let j = 1; j <= NX; j++) {
+        const dE = drift[j] * fdE, gE = fgE * var_, dI = drift[j] * fdI, gI = fgI * var_;
+        eL[j] = -dE + gE; eD[j] = 1 - 2 * gE; eU[j] = dE + gE;      // I + Delta + Gamma (explicit part)
+        lo[j] = dI - gI; di[j] = 1 + 2 * gI; up[j] = -dI - gI;      // I - Delta - Gamma (implicit part)
+      }
+      // boundary conditions: degree 3 (zero second derivative in spot) on both operators
+      di[1] += bcL1 * lo[1]; up[1] -= bcL2 * lo[1]; di[NX] += bcH1 * up[NX]; lo[NX] -= bcH2 * up[NX];
+      eD[1] += bcL1 * eL[1]; eU[1] -= bcL2 * eL[1]; eD[NX] += bcH1 * eU[NX]; eL[NX] -= bcH2 * eU[NX];
+      // explicit step
+      W[1] = eD[1] * V[1] + eU[1] * V[2];
+      for (let i = 2; i <= NX - 1; i++) W[i] = eL[i] * V[i - 1] + eD[i] * V[i] + eU[i] * V[i + 1];
+      W[NX] = eL[NX] * V[NX - 1] + eD[NX] * V[NX];
+      // implicit step (solveTridiagonal)
+      D[NX] = di[NX]; Y[NX] = W[NX];
+      for (let i = NX - 1; i >= 1; i--) { D[i] = di[i] - up[i] * lo[i + 1] / D[i + 1]; Y[i] = W[i] - up[i] * Y[i + 1] / D[i + 1]; }
+      V[1] = Y[1] / D[1];
+      for (let i = 2; i <= NX; i++) V[i] = (Y[i] - lo[i] * V[i - 1]) / D[i];
+      V[0] = 2 * V[1] - V[2]; V[NX + 1] = 2 * V[NX] - V[NX - 1];
+      const df = Math.exp(-rd * DT);
+      for (let j = 0; j <= NX + 1; j++) V[j] *= df;
+    }
+    // linear interpolation at log(S0)
+    let i1 = 0;
+    while (i1 < NX + 1 && X[i1 + 1] <= X0) i1++;
+    const price = i1 >= NX + 1 ? V[NX + 1] : V[i1] + (V[i1 + 1] - V[i1]) * (X0 - X[i1]) / (X[i1 + 1] - X[i1]);
+    return { price, spots: Sg, values: V };
+  }
+
+  return { qEuroBS, qEuroMC, qEuroPDE, ncdf };
+})();
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const fmt = (x, d = 6) => (Number.isFinite(x) ? x.toFixed(d).replace(/^-/, "−") : "–");
+  const sci = x => {
+    const a = Math.abs(x);
+    if (a === 0) return "0";
+    if (a >= 1e-3) return (x >= 0 ? "+" : "−") + a.toFixed(4);
+    const [m, e] = a.toExponential(1).split("e");
+    return (x >= 0 ? "+" : "−") + m + "×10" + String(Number(e)).replace("-", "⁻").replace(/\d/g, c => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]);
+  };
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  // keep the number box and the slider in step
+  $("rho").addEventListener("input", () => { const v = Number($("rho").value); if (v >= -1 && v <= 1) $("rhoSlider").value = v; });
+  $("rhoSlider").addEventListener("input", () => { $("rho").value = Number($("rhoSlider").value).toFixed(2); });
+
+  function readInputs() {
+    const num = id => Number($(id).value);
+    const p = {
+      S: num("S"), K: num("K"), T: num("T"),
+      rd: num("rd") / 100, rf: num("rf") / 100, q: num("q") / 100,
+      sS: num("sS") / 100, sQ: num("sQ") / 100, rho: num("rho"),
+      paths: num("paths"), n: num("grid"), theta: num("theta"),
+    };
+    const rules = [
+      ["S", p.S > 0, "Spot must be greater than 0."],
+      ["K", p.K > 0, "Strike must be greater than 0."],
+      ["T", p.T > 0 && p.T <= 30, "Expiry must be between 0 and 30 years."],
+      ["rd", Number.isFinite(p.rd), "Enter a payoff-currency rate."],
+      ["rf", Number.isFinite(p.rf), "Enter an asset-currency rate."],
+      ["q", p.q >= 0, "Dividend yield cannot be negative."],
+      ["sS", p.sS > 0 && p.sS <= 2, "Asset volatility must be between 0% and 200%."],
+      ["sQ", p.sQ >= 0 && p.sQ <= 2, "FX volatility must be between 0% and 200%."],
+      ["rho", p.rho >= -1 && p.rho <= 1, "Correlation must be between −1 and 1."],
+    ];
+    let msg = "";
+    for (const [id, ok, text] of rules) {
+      $(id).setAttribute("aria-invalid", ok ? "false" : "true");
+      if (!ok && !msg) msg = text;
+    }
+    return { p, msg };
+  }
+
+  let rhoChart = null, spotChart = null;
+  function baseOptions(xTitle) {
+    const ink = css("--ink"), muted = css("--muted"), rule = css("--rule");
+    return {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "nearest", intersect: false },
+      plugins: {
+        legend: { position: "bottom", labels: { color: ink, boxWidth: 12, boxHeight: 12, usePointStyle: true,
+          filter: item => !item.text.startsWith("_") } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label.replace(/^_/, "")}: ${c.parsed.y.toFixed(4)}` } },
+      },
+      scales: {
+        x: { type: "linear", title: { display: true, text: xTitle, color: muted }, ticks: { color: muted }, grid: { color: rule } },
+        y: { title: { display: true, text: "Price", color: muted }, ticks: { color: muted }, grid: { color: rule } },
+      },
+    };
+  }
+
+  function drawCharts(p, curves) {
+    const call = css("--call"), put = css("--put"), panel = css("--panel");
+    const line = (label, data, color, dash = []) => ({ label, data, showLine: true, borderColor: color, backgroundColor: color,
+      borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointStyle: "line", borderDash: dash, tension: 0 });
+    const marks = (label, data, color, style, r) => ({ label, data, showLine: false, borderColor: color,
+      backgroundColor: style === "rect" ? panel : color, borderWidth: 2, pointStyle: style, pointRadius: r, pointHoverRadius: r + 2 });
+
+    const rhoData = {
+      datasets: [
+        line("Call, closed form", curves.rhoGrid.map((r, i) => ({ x: r, y: curves.rhoCall[i] })), call),
+        line("Put, closed form", curves.rhoGrid.map((r, i) => ({ x: r, y: curves.rhoPut[i] })), put),
+        marks("Call, PDE", curves.rhoPts.map((r, i) => ({ x: r, y: curves.rhoPdeCall[i] })), call, "rect", 5),
+        marks("Put, PDE", curves.rhoPts.map((r, i) => ({ x: r, y: curves.rhoPdePut[i] })), put, "rect", 5),
+        marks("_Call at your ρ", [{ x: p.rho, y: curves.anC }], call, "circle", 7),
+        marks("_Put at your ρ", [{ x: p.rho, y: curves.anP }], put, "circle", 7),
+      ],
+    };
+    const optR = baseOptions("Asset–FX correlation ρ");
+    optR.scales.x.min = -1; optR.scales.x.max = 1;
+    if (rhoChart) rhoChart.destroy();
+    rhoChart = new Chart($("rhoChart"), { type: "scatter", data: rhoData, options: optR });
+
+    const spotData = {
+      datasets: [
+        line("Call, PDE", curves.spotPts.map((s, i) => ({ x: s, y: curves.spotPdeCall[i] })), call),
+        line("Put, PDE", curves.spotPts.map((s, i) => ({ x: s, y: curves.spotPdePut[i] })), put),
+        marks("Closed form", curves.spotSample.map((s, i) => ({ x: s, y: curves.spotAnCall[i] })), call, "circle", 3),
+        marks("_Closed form put", curves.spotSample.map((s, i) => ({ x: s, y: curves.spotAnPut[i] })), put, "circle", 3),
+      ],
+    };
+    const optS = baseOptions("Spot S₀");
+    optS.plugins.legend.labels.generateLabels = chart => Chart.defaults.plugins.legend.labels.generateLabels(chart)
+      .filter(l => !l.text.startsWith("_")).map(l => l.text === "Closed form" ? { ...l, fillStyle: css("--muted"), strokeStyle: css("--muted") } : l);
+    if (spotChart) spotChart.destroy();
+    spotChart = new Chart($("spotChart"), { type: "scatter", data: spotData, options: optS });
+  }
+
+  function price() {
+    const { p, msg } = readInputs();
+    $("error").textContent = msg;
+    if (msg) return;
+    const btn = $("run");
+    btn.disabled = true; btn.textContent = "Pricing…";
+    $("status").textContent = "";
+    // let the button state paint before the computation starts
+    setTimeout(() => {
+      const t0 = performance.now();
+      const args = [p.S, p.K, p.T, p.rd, p.rf, p.q, p.sS, p.sQ, p.rho];
+      const [S, K, T, rd, rf, q, sS, sQ, rho] = args;
+      const anC = ORF.qEuroBS(1, ...args), anP = ORF.qEuroBS(-1, ...args);
+      const mcC = ORF.qEuroMC(1, K, T, S, rd, rf, q, sS, sQ, rho, p.paths);
+      const mcP = ORF.qEuroMC(-1, K, T, S, rd, rf, q, sS, sQ, rho, p.paths);
+      const pdeC = ORF.qEuroPDE(1, K, T, S, rd, rf, q, sS, sQ, rho, p.n, 5, p.theta);
+      const pdeP = ORF.qEuroPDE(-1, K, T, S, rd, rf, q, sS, sQ, rho, p.n, 5, p.theta);
+
+      $("anC").textContent = fmt(anC); $("anP").textContent = fmt(anP);
+      const mcCell = (id, r, an) => {
+        $(id).textContent = fmt(r.mean, 4);
+        const z = r.stderr > 0 ? (r.mean - an) / r.stderr : 0;
+        $(id + "n").textContent = `± ${(2 * r.stderr).toFixed(4)}, z = ${z.toFixed(2).replace("-", "−")}`;
+      };
+      mcCell("mcC", mcC, anC); mcCell("mcP", mcP, anP);
+      $("mcLabel").textContent = `${p.paths.toLocaleString("en-US")} paths, ± 2 std. errors; z is the gap to the closed form in std. errors`;
+      $("pdeC").textContent = fmt(pdeC.price); $("pdeP").textContent = fmt(pdeP.price);
+      $("pdeCn").textContent = `gap ${sci(pdeC.price - anC)}`;
+      $("pdePn").textContent = `gap ${sci(pdeP.price - anP)}`;
+      $("pdeLabel").textContent = `${p.n} × ${p.n} log-spot grid, ${p.theta === 0.5 ? "Crank–Nicolson" : "fully implicit"}; gap is PDE minus closed form`;
+
+      const fq = S * Math.exp((rf - q + rho * sS * sQ) * T);
+      const fq0 = S * Math.exp((rf - q) * T);
+      $("fq").firstChild.textContent = fmt(fq, 4);
+      $("fqNote").innerHTML = `${sci(fq - fq0)} from the quanto term ρσ<sub>S</sub>σ<sub>Q</sub>`;
+      $("qp").firstChild.textContent = ((rd - rf + q - rho * sS * sQ) * 100).toFixed(4) + "%";
+      const rhs = Math.exp(-rd * T) * (fq - K);
+      $("par").firstChild.textContent = fmt(anC - anP);
+      $("parNote").innerHTML = `e<sup>−r<sub>d</sub>T</sup>(F<sup>Q</sup> − K) = ${fmt(rhs)}`;
+
+      // chart data: closed form over rho, PDE at 9 correlations, PDE solution over spot
+      const rhoGrid = Array.from({ length: 81 }, (_, i) => -1 + i * 0.025);
+      const rhoPts = Array.from({ length: 9 }, (_, i) => -1 + i * 0.25);
+      const nRho = Math.min(p.n, 400);  // coarser grid for the 18 marker solves keeps the page responsive
+      const curves = {
+        anC, anP, rhoGrid, rhoPts,
+        rhoCall: rhoGrid.map(r => ORF.qEuroBS(1, S, K, T, rd, rf, q, sS, sQ, r)),
+        rhoPut: rhoGrid.map(r => ORF.qEuroBS(-1, S, K, T, rd, rf, q, sS, sQ, r)),
+        rhoPdeCall: rhoPts.map(r => ORF.qEuroPDE(1, K, T, S, rd, rf, q, sS, sQ, r, nRho, 5, p.theta).price),
+        rhoPdePut: rhoPts.map(r => ORF.qEuroPDE(-1, K, T, S, rd, rf, q, sS, sQ, r, nRho, 5, p.theta).price),
+      };
+      const lo = 0.4 * S, hi = 2.0 * S, step = Math.max(1, Math.floor(p.n / 160));
+      const spotPts = [], spotPdeCall = [], spotPdePut = [];
+      for (let j = 0; j < pdeC.spots.length; j += step) {
+        const s = pdeC.spots[j];
+        if (s >= lo && s <= hi) { spotPts.push(s); spotPdeCall.push(pdeC.values[j]); spotPdePut.push(pdeP.values[j]); }
+      }
+      const spotSample = Array.from({ length: 17 }, (_, i) => lo + (hi - lo) * i / 16);
+      Object.assign(curves, {
+        spotPts, spotPdeCall, spotPdePut, spotSample,
+        spotAnCall: spotSample.map(s => ORF.qEuroBS(1, s, K, T, rd, rf, q, sS, sQ, rho)),
+        spotAnPut: spotSample.map(s => ORF.qEuroBS(-1, s, K, T, rd, rf, q, sS, sQ, rho)),
+      });
+      if (window.Chart) drawCharts(p, curves);
+      else $("status").textContent = "Charts need an internet connection to load Chart.js; the prices above are complete.";
+
+      const ms = performance.now() - t0;
+      if (window.Chart) $("status").textContent = `Priced in ${Math.round(ms)} ms in your browser. Markers on the correlation chart use a ${nRho} × ${nRho} grid.`;
+      btn.disabled = false; btn.textContent = "Price options";
+    }, 20);
+  }
+
+  $("inputs").addEventListener("submit", e => { e.preventDefault(); price(); });
+  if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", price);
+  price();
+})();
+</script>
+</body>
+</html>

@@ -8,23 +8,36 @@ at a fixed exchange rate of 1. Built for ORF 531 (Computational Finance in C++, 
 
 ## What it does
 
-Enter the contract (spot, strike, expiry), the rates (payoff currency r_d, asset currency r_f, dividend yield q),
-the asset and FX volatilities and their correlation ρ, then choose the Monte Carlo and PDE settings. The page shows:
+Enter the contract (spot, strike, expiry), the rates (payoff-currency rate $`r_d`$, asset-currency rate $`r_f`$,
+dividend yield $`q`$), the asset and FX volatilities $`\sigma_S`$ and $`\sigma_Q`$ and their correlation $`\rho`$,
+then choose the Monte Carlo and PDE settings. The page shows:
 
 - call and put prices from all three methods side by side, with the Monte Carlo standard error and the PDE error;
-- the quanto forward, the modified dividend yield q′ = r_d − r_f + q − ρσ_Sσ_Q, and a put–call parity check;
+- the quanto forward, the modified dividend yield $`q' = r_d - r_f + q - \rho\,\sigma_S\sigma_Q`$, and a put–call parity check;
 - price against correlation, and the PDE solution against spot.
 
 Everything runs in the browser in under a second. There is no server and nothing to install.
 
 ## The model
 
-In the payoff-currency measure the asset grows at r_f − q + ρσ_Sσ_Q and cash flows are discounted at r_d, so
+The FX rate $`Q`$ is quoted as units of the asset currency per unit of the payoff currency. Under the
+payoff-currency measure, the asset grows at $`r_f - q + \rho\,\sigma_S\sigma_Q`$ and cash flows are discounted
+at $`r_d`$. The quanto forward is therefore
 
-F^Q = S₀ · exp((r_f − q + ρσ_Sσ_Q) T),   V = φ · e^(−r_d T) · [F^Q N(φd₁) − K N(φd₂)],
+```math
+F^Q = S_0 \, e^{\left(r_f - q + \rho\,\sigma_S \sigma_Q\right) T},
+```
 
-with φ = +1 for a call and −1 for a put. The FX rate Q is quoted as units of the asset currency per unit of the
-payoff currency.
+and the option value is a Black formula on this forward:
+
+```math
+V = \varphi \, e^{-r_d T} \left[\, F^Q \, N(\varphi d_1) - K \, N(\varphi d_2) \,\right],
+\qquad
+d_{1,2} = \frac{\ln\!\left(F^Q / K\right) \pm \tfrac{1}{2}\sigma_S^2 T}{\sigma_S \sqrt{T}},
+```
+
+with $`\varphi = +1`$ for a call and $`\varphi = -1`$ for a put. Equivalently, the quanto is a standard
+Black–Scholes option with the dividend yield $`q`$ replaced by $`q'`$.
 
 ## How it relates to the C++ library
 
@@ -37,8 +50,8 @@ library on four parameter sets:
 | Method | Largest difference from the C++ |
 |---|---|
 | Closed form | 0 |
-| PDE (Crank–Nicolson and fully implicit) | 5 × 10⁻¹² |
-| Monte Carlo | 5 × 10⁻¹⁵ (same random numbers) |
+| PDE (Crank–Nicolson and fully implicit) | $`5 \times 10^{-12}`$ |
+| Monte Carlo (same random numbers) | $`5 \times 10^{-15}`$ |
 
 ## Run it locally
 
